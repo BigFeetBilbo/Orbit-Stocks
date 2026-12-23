@@ -5,9 +5,8 @@ services:
       APP_PORT: 53051
 
   web:
-    # Built locally on this Umbrel; there is no public image to pull.
-    image: orbit-stocks:1.0.0
-    pull_policy: never
+    # Private image served by a registry on this Umbrel (127.0.0.1:5000 only).
+    image: 127.0.0.1:5000/orbit-stocks:1.0.0@sha256:c02d75c0bfdfcbb6357b58ad805e87648cb9a5929c77bb606ef96811e9bcb314
     user: "1000:1000"
     init: true
     restart: on-failure
