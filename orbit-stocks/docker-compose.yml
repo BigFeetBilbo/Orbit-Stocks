@@ -1,0 +1,32 @@
+services:
+  app_proxy:
+    environment:
+      APP_HOST: orbit-stocks_web_1
+      APP_PORT: 53051
+
+  web:
+    # Built locally on this Umbrel; there is no public image to pull.
+    image: orbit-stocks:1.0.0
+    pull_policy: never
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    environment:
+      ORBIT_SERVER_MODE: ssh
+      ORBIT_UMBREL_APP: "1"
+      ORBIT_PERSIST_TOKEN: "1"
+      ORBIT_AUTO_RECONNECT: "1"
+      ORBIT_PUBLIC_PORT: ${APP_PROXY_PORT}
+      ORBIT_ALLOWED_HOSTS: ${DEVICE_DOMAIN_NAME},${DEVICE_HOSTNAME},localhost
+      ORBIT_EXTRA_HOSTS: 192.168.1.16,100.83.97.86
+      DASHBOARD_PASSWORD: ${APP_PASSWORD}
+      OPENAI_API_KEY_FILE: /data/secrets/openai_api_key
+    volumes:
+      - ${APP_DATA_DIR}/data/orbit:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777

@@ -1,0 +1,34 @@
+manifestVersion: 1
+id: orbit-stocks
+storage:
+  dataRoot: data
+category: finance
+name: Orbit
+version: "1.0.0"
+tagline: Your personal Robinhood trading dashboard
+description: >-
+  Orbit is a private dashboard for a Robinhood account, with optional automated
+  trading bots.
+
+
+  Security: Orbit is protected by your Umbrel login and its own password, shown
+  in this app's credentials in umbrelOS. Every real-money bot is switched OFF
+  each time Orbit starts. Turn bots back on yourself in the dashboard.
+
+
+  This app uses a locally built image and only installs on the Umbrel it was
+  set up on.
+releaseNotes: ""
+developer: BigFeetBilbo
+website: https://github.com/BigFeetBilbo
+dependencies: []
+repo: ""
+support: ""
+port: 53060
+icon: https://raw.githubusercontent.com/BigFeetBilbo/Orbit-Stocks/main/orbit-stocks/icon.svg
+gallery: []
+path: ""
+defaultUsername: ""
+deterministicPassword: true
+submitter: BigFeetBilbo
+submission: https://github.com/BigFeetBilbo/Orbit-Stocks
