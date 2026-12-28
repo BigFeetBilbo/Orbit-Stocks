@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build output (build-exe.js -> standalone Windows binary)
+dist/
+*.exe
+
+# Live runtime state — never commit trading data
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+trades_log.csv
+trader-state.json
+oauth.json
+data/
+
+# Local secrets / dev
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

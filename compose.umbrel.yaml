@@ -1,0 +1,23 @@
+services:
+  orbit:
+    build:
+      context: .
+    network_mode: host
+    environment:
+      ORBIT_SERVER_MODE: ssh
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+    volumes:
+      - orbit-data:/data
+      - ${HOME}/.orbit-secret/openai_api_key:/run/secrets/openai_api_key:ro
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+
+volumes:
+  orbit-data:
