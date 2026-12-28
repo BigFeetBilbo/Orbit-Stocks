@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: finance
 name: Orbit
-version: "1.0.0"
+version: "1.0.1"
 tagline: Your personal Robinhood trading dashboard
 description: >-
   Orbit is a private dashboard for a Robinhood account, with optional automated
@@ -16,8 +16,8 @@ description: >-
   each time Orbit starts. Turn bots back on yourself in the dashboard.
 
 
-  This app uses a locally built image and only installs on the Umbrel it was
-  set up on.
+  The image is published at ghcr.io/bigfeetbilbo/orbit-stocks and installs
+  normally from this store.
 releaseNotes: ""
 developer: BigFeetBilbo
 website: https://github.com/BigFeetBilbo

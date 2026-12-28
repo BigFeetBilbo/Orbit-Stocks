@@ -5,8 +5,7 @@ services:
       APP_PORT: 53051
     container_name: orbit-stocks_app_proxy_1
   web:
-    image: >-
-      127.0.0.1:5000/orbit-stocks:1.0.0@sha256:c02d75c0bfdfcbb6357b58ad805e87648cb9a5929c77bb606ef96811e9bcb314
+    image: ghcr.io/bigfeetbilbo/orbit-stocks:1.0.0
     user: '1000:1000'
     init: true
     restart: on-failure
