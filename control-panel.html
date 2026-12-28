@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trading Control Panel</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      color: #172333;
+      background: #f3f6fa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 880px; margin: auto; padding: 32px 18px 48px; }
+    h1 { margin: 4px 0 8px; font-size: clamp(1.7rem, 5vw, 2.4rem); }
+    h2 { margin: 0 0 8px; font-size: 1.15rem; }
+    p { line-height: 1.5; }
+    .eyebrow { color: #405b74; font-weight: 700; font-size: .8rem; letter-spacing: .08em; }
+    .intro { margin: 0 0 24px; color: #405166; }
+    .warning { background: #fff5dc; border: 1px solid #efcc7b; border-radius: 12px; padding: 16px; }
+    .warning p { margin: 6px 0 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 20px; }
+    .card { background: #fff; border: 1px solid #dce4ee; border-radius: 12px; padding: 20px; }
+    .card p { color: #405166; }
+    .status { display: inline-block; color: #46596c; background: #e9eef4; padding: 4px 10px; border-radius: 999px; font-size: .8rem; font-weight: 700; }
+    button { font: inherit; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+    button:disabled { background: #e6ebf0; color: #687889; cursor: not-allowed; }
+    .primary { background: #2355a0; color: white; }
+    .secondary { background: #e9eef4; color: #24374a; }
+    .notes { margin-top: 20px; }
+    label { display: block; font-weight: 700; margin-bottom: 8px; }
+    textarea { display: block; width: 100%; min-height: 130px; resize: vertical; font: inherit; border: 1px solid #9aabbb; border-radius: 8px; padding: 12px; }
+    button:focus-visible, textarea:focus-visible { outline: 3px solid #5784ce; outline-offset: 3px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .message { min-height: 1.5em; margin: 12px 0 0; }
+    .small { color: #536477; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">LOCAL CONTROL PANEL</div>
+    <h1>Trading control panel</h1>
+    <p class="intro">A simple place to see what is available and save your ideas.</p>
+
+    <section class="warning" aria-labelledby="warning-title">
+      <strong id="warning-title">This panel cannot control automatic trading.</strong>
+      <p>This panel is not connected to Robinhood and cannot place, cancel, or monitor orders. Your existing buy orders may still fill. This panel has not set up automatic sell protection.</p>
+    </section>
+
+    <div class="grid">
+      <section class="card" aria-labelledby="buy-title">
+        <h2 id="buy-title">Automatic buying</h2>
+        <span class="status">NOT AVAILABLE</span>
+        <p>This project has no automatic buying program to turn on or off.</p>
+        <button type="button" disabled>Auto buy unavailable</button>
+      </section>
+      <section class="card" aria-labelledby="sell-title">
+        <h2 id="sell-title">Automatic selling</h2>
+        <span class="status">NOT AVAILABLE</span>
+        <p>The existing monitor only displays prices. It does not sell stocks.</p>
+        <button type="button" disabled>Auto sell unavailable</button>
+      </section>
+    </div>
+
+    <section class="card notes" aria-labelledby="notes-title">
+      <h2 id="notes-title">Your trading notes</h2>
+      <p>Save ideas you want to discuss later. These notes do not train an AI, change the strategy, or trigger trades. Do not enter passwords, account numbers, or other sensitive information.</p>
+      <label for="notes">Ideas and rules to review</label>
+      <textarea id="notes" maxlength="5000" placeholder="Example: I want to understand the risks before buying."></textarea>
+      <div class="actions">
+        <button class="primary" id="save" type="button">Save notes</button>
+        <button class="secondary" id="clear" type="button">Clear saved notes</button>
+      </div>
+      <p class="message" id="message" role="status" aria-live="polite"></p>
+      <p class="small">Notes are stored in this browser on this computer and may be visible to others who use the same browser profile. Clearing browser data can remove them.</p>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    const storageKey = "trading-control-panel-notes-v1";
+    const notes = document.getElementById("notes");
+    const message = document.getElementById("message");
+
+    try {
+      notes.value = localStorage.getItem(storageKey) || "";
+    } catch (error) {
+      message.textContent = "Could not load notes. This browser may block local storage.";
+    }
+
+    document.getElementById("save").addEventListener("click", () => {
+      try {
+        localStorage.setItem(storageKey, notes.value);
+        message.textContent = "Notes saved in this browser. They do not change trading.";
+      } catch (error) {
+        message.textContent = "Notes could not be saved. Check your browser's storage settings.";
+      }
+    });
+
+    document.getElementById("clear").addEventListener("click", () => {
+      if (!confirm("Clear the notes saved in this browser?")) return;
+      try {
+        localStorage.removeItem(storageKey);
+        notes.value = "";
+        message.textContent = "Saved notes cleared.";
+      } catch (error) {
+        message.textContent = "Notes could not be cleared. Check your browser's storage settings.";
+      }
+    });
+  </script>
+</body>
+</html>
