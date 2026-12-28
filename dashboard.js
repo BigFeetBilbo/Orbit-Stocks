@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { getAsset, isSea } from "node:sea";
-import { connect } from "./robinhood.js";
+import { connect, useExternalCallback, sameState } from "./robinhood.js";
 import { loadPortfolio } from "./portfolio.js";
 import { runCheck, regularHoursOpen, autoSellDay } from "./autosell.js";
 import { DEFAULT_SELL_LIMITS } from "./signals.js";
@@ -86,6 +86,18 @@ if (publicHost && password.length < 12) {
   throw new Error("Set DASHBOARD_PASSWORD to at least 12 characters before setting DASHBOARD_PUBLIC_HOST.");
 }
 const passwordDigest = createHash("sha256").update(password).digest();
+
+// Proxied deployment (e.g. umbrelOS app proxy): bind all interfaces and accept the
+// hostnames the reverse proxy forwards. Defaults keep the original loopback-only behaviour.
+const bindHost = process.env.ORBIT_BIND_HOST?.trim() || "127.0.0.1";
+const proxyPort = process.env.ORBIT_PUBLIC_PORT?.trim() || "";
+const allowedHosts = (process.env.ORBIT_ALLOWED_HOSTS || "")
+  .split(",")
+  .map((entry) => entry.trim().toLowerCase())
+  .filter(Boolean)
+  .flatMap((entry) => (proxyPort ? [entry, `${entry}:${proxyPort}`] : [entry]));
+const passwordLogin = password.length >= 8 &&
+  (publicHost !== null || process.env.ORBIT_ENABLE_PASSWORD_LOGIN === "1");
 const publicSessions = new Map();
 const SESSION_MS = 8 * 60 * 60_000;
 const loginLock = { failures: 0, until: 0 };
@@ -439,6 +451,39 @@ async function body(request) {
   return JSON.parse(text);
 }
 
+let pendingAuthorization = null;
+
+// When a public origin is configured the OAuth callback arrives on the dashboard's
+// own port (through the reverse proxy) instead of a second loopback listener.
+if (process.env.ORBIT_OAUTH_REDIRECT) {
+  useExternalCallback((expectedState) => new Promise((resolve, reject) => {
+    pendingAuthorization = { expectedState, resolve, reject };
+  }));
+}
+
+function completeAuthorization(url, response) {
+  const pending = pendingAuthorization;
+  const text = (status, message) => response.writeHead(status, {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
+  }).end(message);
+  if (!pending) return text(400, "No authorization in progress.");
+  if (!sameState(url.searchParams.get("state"), pending.expectedState)) {
+    return text(400, "Authorization failed.");
+  }
+  const code = url.searchParams.get("code");
+  if (!code || url.searchParams.has("error")) {
+    text(400, "Authorization failed. Return to the dashboard.");
+    pending.reject(new Error("Robinhood authorization was not completed."));
+    pendingAuthorization = null;
+    return undefined;
+  }
+  text(200, "Authorization received. Return to the dashboard.");
+  pending.resolve(code);
+  pendingAuthorization = null;
+  return undefined;
+}
+
 function beginConnection() {
   if (client || connecting) return;
   connecting = true;
@@ -467,8 +512,10 @@ function beginConnection() {
 server = createServer(async (request, response) => {
   const host = `127.0.0.1:${server.address().port}`;
   const origin = request.headers.origin;
-  const hostAllowed = request.headers.host === host || (publicHost !== null && request.headers.host === publicHost);
-  const originAllowed = !origin || origin === `http://${host}` || (publicHost !== null && origin === `https://${publicHost}`);
+  const hostAllowed = request.headers.host === host || (publicHost !== null && request.headers.host === publicHost) ||
+    allowedHosts.includes(String(request.headers.host || "").toLowerCase());
+  const originAllowed = !origin || origin === `http://${host}` || (publicHost !== null && origin === `https://${publicHost}`) ||
+    allowedHosts.some((entry) => origin === `http://${entry}`);
   if (!hostAllowed || !originAllowed) {
     return json(response, 403, { error: "Access denied." });
   }
@@ -485,11 +532,14 @@ server = createServer(async (request, response) => {
     return;
   }
   try {
+    if (request.method === "GET" && url.pathname === "/callback") {
+      return completeAuthorization(url, response);
+    }
     if (request.method === "GET" && url.pathname === "/api/config") {
-      return json(response, 200, { publicMode: publicHost !== null });
+      return json(response, 200, { publicMode: passwordLogin });
     }
     if (request.method === "POST" && url.pathname === "/api/login") {
-      if (!publicHost) return json(response, 404, { error: "Not found." });
+      if (!passwordLogin) return json(response, 404, { error: "Not found." });
       if (Date.now() < loginLock.until) {
         return json(response, 429, { error: "Too many wrong passwords. Wait 15 minutes and try again." });
       }
@@ -1291,7 +1341,10 @@ server = createServer(async (request, response) => {
   }
 });
 
-server.listen(sshServerMode ? sshPort : publicHost ? publicPort : 0, "127.0.0.1", () => {
+server.listen(
+  sshServerMode || process.env.ORBIT_SERVER_PORT ? sshPort : publicHost ? publicPort : 0,
+  bindHost,
+  () => {
   const address = `http://127.0.0.1:${server.address().port}/#${token}`;
   console.log(`Dashboard. Overall Auto Sell is ${overallSellState.read().enabled ? "ON" : "OFF"}; Daily Auto Sell is ${dailySellState.read().enabled ? (dailySellState.read().costBasisConfirmed ? "ON" : "ON, PAUSED until average-cost rule is confirmed") : "OFF"}; AI Auto Sell is ${aiSellState.read().enabled ? "ON" : "OFF"}; researched buying is ${researchedBuyState.read().buyEnabled ? "ON" : "OFF"}. Saved ON bots may place real orders after connecting.`);
   if (publicHost) {

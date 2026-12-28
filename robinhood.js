@@ -9,7 +9,26 @@ import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const endpoint = new URL("https://agent.robinhood.com/mcp/trading");
-const redirectUrl = "http://127.0.0.1:48939/callback";
+// Loopback by default (Windows/SSH use). A proxied deployment sets this to the
+// origin the browser will use, so the callback arrives via the same port as the
+// dashboard instead of a second loopback listener.
+const redirectUrl = process.env.ORBIT_OAUTH_REDIRECT?.trim() || "http://127.0.0.1:48939/callback";
+
+let externalCallback = null;
+
+// Route the OAuth callback through the dashboard server instead of a second port.
+// The handler receives the expected state and must resolve with the auth code.
+export function useExternalCallback(handler) {
+  externalCallback = handler;
+}
+
+export function sameState(actual, expected) {
+  if (typeof actual !== "string") return false;
+  const actualBytes = Buffer.from(actual);
+  const expectedBytes = Buffer.from(expected);
+  return actualBytes.length === expectedBytes.length &&
+    timingSafeEqual(actualBytes, expectedBytes);
+}
 // Stored outside the OneDrive-synced project folder so tokens are not uploaded.
 const storePath = join(process.env.LOCALAPPDATA || homedir(), "position-monitor", "oauth.json");
 
@@ -64,14 +83,6 @@ class OAuthProvider {
   }
 }
 
-function sameState(actual, expected) {
-  if (typeof actual !== "string") return false;
-  const actualBytes = Buffer.from(actual);
-  const expectedBytes = Buffer.from(expected);
-  return actualBytes.length === expectedBytes.length &&
-    timingSafeEqual(actualBytes, expectedBytes);
-}
-
 async function listenForCallback(provider) {
   let resolveCallback;
   let rejectCallback;
@@ -107,7 +118,9 @@ async function listenForCallback(provider) {
 
 export async function connect(onAuthorization) {
   const provider = new OAuthProvider(onAuthorization);
-  const { callback, server } = await listenForCallback(provider);
+  const { callback, server } = externalCallback
+    ? { callback: externalCallback(provider.expectedState), server: { close() {} } }
+    : await listenForCallback(provider);
   const client = new Client({ name: "position-monitor", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(endpoint, { authProvider: provider });
   const timeout = new AbortController();
