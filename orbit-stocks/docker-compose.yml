@@ -5,7 +5,7 @@ services:
       APP_PORT: 53051
     container_name: orbit-stocks_app_proxy_1
   web:
-    image: ghcr.io/bigfeetbilbo/orbit-stocks:1.0.2
+    image: ghcr.io/bigfeetbilbo/orbit-stocks:1.0.3
     user: '1000:1000'
     init: true
     restart: on-failure
@@ -13,7 +13,7 @@ services:
       ORBIT_SERVER_MODE: ssh
       ORBIT_BIND_HOST: '0.0.0.0'
       ORBIT_ENABLE_PASSWORD_LOGIN: '1'
-      ORBIT_OAUTH_REDIRECT: http://${DEVICE_DOMAIN_NAME}:${APP_PROXY_PORT}/callback
+      ORBIT_OAUTH_REDIRECT: http://127.0.0.1:48939/callback
       ORBIT_UMBREL_APP: '1'
       ORBIT_PERSIST_TOKEN: '1'
       ORBIT_AUTO_RECONNECT: '1'

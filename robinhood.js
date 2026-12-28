@@ -131,7 +131,7 @@ export async function connect(onAuthorization) {
       if (!(error instanceof UnauthorizedError)) throw error;
       const code = await Promise.race([
         callback,
-        sleep(5 * 60_000, undefined, { signal: timeout.signal }).then(() => {
+        sleep(10 * 60_000, undefined, { signal: timeout.signal }).then(() => {
           throw new Error("Authorization timed out.");
         }),
       ]);
