@@ -1,0 +1,37 @@
+services:
+  app_proxy:
+    environment:
+      APP_HOST: orbit-stocks_web_1
+      APP_PORT: 53051
+    container_name: orbit-stocks_app_proxy_1
+  web:
+    image: >-
+      127.0.0.1:5000/orbit-stocks:1.0.0@sha256:c02d75c0bfdfcbb6357b58ad805e87648cb9a5929c77bb606ef96811e9bcb314
+    user: '1000:1000'
+    init: true
+    restart: on-failure
+    environment:
+      ORBIT_SERVER_MODE: ssh
+      ORBIT_UMBREL_APP: '1'
+      ORBIT_PERSIST_TOKEN: '1'
+      ORBIT_AUTO_RECONNECT: '1'
+      ORBIT_PUBLIC_PORT: ${APP_PROXY_PORT}
+      ORBIT_ALLOWED_HOSTS: ${DEVICE_DOMAIN_NAME},${DEVICE_HOSTNAME},localhost
+      ORBIT_EXTRA_HOSTS: 192.168.1.16,100.83.97.86
+      DASHBOARD_PASSWORD: ${APP_PASSWORD}
+      OPENAI_API_KEY_FILE: /data/secrets/openai_api_key
+    volumes:
+      - type: bind
+        source: ${APP_DATA_ROOT}/orbit
+        target: /data
+        read_only: false
+        bind:
+          create_host_path: false
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    container_name: orbit-stocks_web_1
