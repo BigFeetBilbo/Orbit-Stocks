@@ -98,6 +98,12 @@ const allowedHosts = (process.env.ORBIT_ALLOWED_HOSTS || "")
   .flatMap((entry) => (proxyPort ? [entry, `${entry}:${proxyPort}`] : [entry]));
 const passwordLogin = password.length >= 8 &&
   (publicHost !== null || process.env.ORBIT_ENABLE_PASSWORD_LOGIN === "1");
+// Extra browser origins accepted for same-origin POSTs when a reverse proxy or tunnel
+// forwards the public hostname (e.g. https://stonks.example.com). Comma separated.
+const publicOrigins = (process.env.ORBIT_PUBLIC_ORIGIN || "")
+  .split(",")
+  .map((entry) => entry.trim().replace(/\/+$/, "").toLowerCase())
+  .filter(Boolean);
 const publicSessions = new Map();
 const SESSION_MS = 8 * 60 * 60_000;
 const loginLock = { failures: 0, until: 0 };
@@ -419,18 +425,38 @@ function recordHistory(data) {
 }
 
 
+function sessionValid(value) {
+  const expires = publicSessions.get(value);
+  if (expires === undefined) return false;
+  if (expires < Date.now()) {
+    publicSessions.delete(value);
+    return false;
+  }
+  return true;
+}
+
+function cookieSession(request) {
+  const raw = String(request.headers.cookie ?? "");
+  for (const part of raw.split(";")) {
+    const index = part.indexOf("=");
+    if (index < 0) continue;
+    if (part.slice(0, index).trim() !== "orbit_session") continue;
+    try {
+      return decodeURIComponent(part.slice(index + 1).trim());
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
 function isAuthorized(request) {
   const supplied = String(request.headers["x-dashboard-token"] ?? "");
   const actual = Buffer.from(supplied);
   const expected = Buffer.from(token);
   if (actual.length === expected.length && timingSafeEqual(actual, expected)) return true;
-  const expires = publicSessions.get(supplied);
-  if (expires === undefined) return false;
-  if (expires < Date.now()) {
-    publicSessions.delete(supplied);
-    return false;
-  }
-  return true;
+  if (sessionValid(supplied)) return true;
+  return sessionValid(cookieSession(request));
 }
 
 function json(response, status, data) {
@@ -514,8 +540,12 @@ server = createServer(async (request, response) => {
   const origin = request.headers.origin;
   const hostAllowed = request.headers.host === host || (publicHost !== null && request.headers.host === publicHost) ||
     allowedHosts.includes(String(request.headers.host || "").toLowerCase());
+  const forwardedHost = String(request.headers["x-forwarded-host"] ?? "").split(",")[0].trim().toLowerCase();
+  const forwardedProto = String(request.headers["x-forwarded-proto"] ?? "").split(",")[0].trim().toLowerCase() || "https";
   const originAllowed = !origin || origin === `http://${host}` || (publicHost !== null && origin === `https://${publicHost}`) ||
-    allowedHosts.some((entry) => origin === `http://${entry}`);
+    allowedHosts.some((entry) => origin === `http://${entry}`) ||
+    publicOrigins.includes(String(origin).toLowerCase()) ||
+    (forwardedHost !== "" && String(origin).toLowerCase() === `${forwardedProto}://${forwardedHost}`);
   if (!hostAllowed || !originAllowed) {
     return json(response, 403, { error: "Access denied." });
   }
@@ -538,6 +568,9 @@ server = createServer(async (request, response) => {
     if (request.method === "GET" && url.pathname === "/api/config") {
       return json(response, 200, { publicMode: passwordLogin });
     }
+    if (request.method === "GET" && url.pathname === "/api/session") {
+      return json(response, 200, { authenticated: isAuthorized(request), publicMode: passwordLogin });
+    }
     if (request.method === "POST" && url.pathname === "/api/login") {
       if (!passwordLogin) return json(response, 404, { error: "Not found." });
       if (Date.now() < loginLock.until) {
@@ -556,7 +589,14 @@ server = createServer(async (request, response) => {
       loginLock.failures = 0;
       const session = randomBytes(32).toString("hex");
       publicSessions.set(session, Date.now() + SESSION_MS);
-      return json(response, 200, { token: session });
+      const secure = /^https$/i.test(String(request.headers["x-forwarded-proto"] ?? "")) ? "; Secure" : "";
+      response.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Set-Cookie": `orbit_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_MS / 1000)}${secure}`,
+      });
+      return response.end(JSON.stringify({ token: session }));
     }
   } catch (error) {
     return json(response, 400, { error: "Could not read the sign-in request." });

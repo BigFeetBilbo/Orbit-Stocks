@@ -1059,8 +1059,7 @@
   </main>
   <script>
     "use strict";
-    let token = location.hash.slice(1) || sessionStorage.getItem("orbit-dashboard-token") || "";
-    if (location.hash) sessionStorage.setItem("orbit-dashboard-token", token);
+    let token = location.hash.slice(1) || "";
     history.replaceState(null, "", location.pathname);
     const $ = (id) => document.getElementById(id);
     const money = (value) => typeof value === "number" && Number.isFinite(value)
@@ -4221,7 +4220,6 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Sign-in failed.");
         token = result.token;
-        sessionStorage.setItem("orbit-dashboard-token", token);
         $("login-password").value = "";
         $("login").hidden = true;
         start();
@@ -4236,8 +4234,13 @@
     } else {
       $("connection-message").textContent = "Open the private dashboard link shown in its terminal.";
       $("connect").disabled = true;
-      fetch("/api/config").then((response) => response.json()).then((config) => {
-        if (!config.publicMode) return;
+      fetch("/api/session").then((response) => response.json()).then((session) => {
+        if (session.authenticated) {
+          $("login").hidden = true;
+          start();
+          return;
+        }
+        if (!session.publicMode) return;
         $("connection-message").textContent = "Sign in to see your dedicated Robinhood MCP account.";
         $("login").hidden = false;
       }).catch(() => {});
