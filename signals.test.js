@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { getSignal, inspectPositions, unpack } from "./signals.js";
+import { getSignal, inspectPositions, unpack, callBrokerTool, RobinhoodToolError } from "./signals.js";
 
 const now = Date.parse("2026-12-16T15:00:00Z");
 const position = {
@@ -104,4 +104,39 @@ test("reads mock positions and quotes through the actual MCP client", async () =
     await client.close();
     await server.close();
   }
+});
+
+test("read-only broker calls retry a tool error, then succeed", async () => {
+  let calls = 0;
+  const result = await callBrokerTool("get_equity_quotes", async () => {
+    calls += 1;
+    return calls < 3 ? { isError: true } : { structuredContent: { data: { ok: true } } };
+  }, { baseDelayMs: 1 });
+  assert.equal(calls, 3);
+  assert.equal(result.isError, undefined);
+});
+
+test("order placement is never retried", async () => {
+  let calls = 0;
+  const result = await callBrokerTool("place_equity_order", async () => {
+    calls += 1;
+    return { isError: true };
+  }, { baseDelayMs: 1 });
+  assert.equal(calls, 1);
+  assert.equal(result.isError, true);
+});
+
+test("exhausted retries still surface a tool error, without claiming monitoring stopped", async () => {
+  let calls = 0;
+  const result = await callBrokerTool("get_accounts", async () => {
+    calls += 1;
+    return { isError: true };
+  }, { baseDelayMs: 1 });
+  assert.equal(calls, 3);
+  assert.throws(() => unpack(result), (error) => {
+    assert.ok(error instanceof RobinhoodToolError);
+    assert.match(error.message, /next check retries automatically/i);
+    assert.doesNotMatch(error.message, /monitoring stopped/i);
+    return true;
+  });
 });

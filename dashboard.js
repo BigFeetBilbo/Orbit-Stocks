@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { buyOne, candidatesFor, currentPrices, BUY_DOLLARS, MAX_BUY_DOLLARS, DAILY_BUY_CAP, dayKey, parseCommand, randomBuyPreview } from "./trade.js";
 import { readBuyLedger, withBuyLedger } from "./buy-ledger.js";
 import { createMarketScanner, SCAN_WINDOWS } from "./movers.js";
-import { unpack } from "./signals.js";
+import { unpack, callBrokerTool } from "./signals.js";
 import { answerRequest, researchStocks, paperDecision, reviewPaperJournal, reviewHoldingsForSale, RESEARCH_SECTORS } from "./assistant.js";
 import { validLayout, normalizeLayout, validPanelPreferences } from "./layout.js";
 import { openSellState, validSellLimits } from "./sell-state.js";
@@ -242,7 +242,7 @@ async function checkNow(mode = "overall") {
         throw new Error("Paused: confirm the new average-cost rule before Daily Auto Sell can place orders.");
       }
       return runCheck(
-      guardOrderSubmission(paperState, (name, args) => client.callTool({ name, arguments: args })),
+      guardOrderSubmission(paperState, (name, args) => callBrokerTool(name, () => client.callTool({ name, arguments: args }))),
       runtime,
       true,
       new Date(),

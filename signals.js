@@ -5,6 +5,24 @@ export const SYMBOLS = Object.freeze([
 
 export const DEFAULT_SELL_LIMITS = Object.freeze({ takeProfit: 0.07, stopLoss: 0.05 });
 export class UnusableSellQuoteError extends Error {}
+export class RobinhoodToolError extends Error {}
+
+// Read-only broker calls are safe to retry; order placement is not (a retry could
+// double-submit if the broker accepted the first attempt but errored on the reply).
+export function retryableTool(name) {
+  return typeof name === "string" && name.startsWith("get_");
+}
+
+export async function callBrokerTool(name, call, { attempts = 3, baseDelayMs = 1500 } = {}) {
+  const tries = retryableTool(name) ? attempts : 1;
+  let result;
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
+    result = await call();
+    if (!result?.isError || attempt === tries) return result;
+    await new Promise((resolve) => setTimeout(resolve, baseDelayMs * attempt));
+  }
+  return result;
+}
 
 export function getSignal(position, quote, now = Date.now(), limits = DEFAULT_SELL_LIMITS) {
   const cost = Number(position.average_buy_price);
@@ -40,7 +58,7 @@ export function getSignal(position, quote, now = Date.now(), limits = DEFAULT_SE
 
 export function unpack(result) {
   if (result.isError) {
-    throw new Error("Robinhood returned a tool error; monitoring stopped.");
+    throw new RobinhoodToolError("Robinhood tool error after retries; no orders were placed for this step. The next check retries automatically.");
   }
   let value = result.structuredContent;
   if (!value) {

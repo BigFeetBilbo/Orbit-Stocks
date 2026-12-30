@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { regularHoursOpen } from "./autosell.js";
 import { dayKey, randomBuyPreview, RANDOM_BUY_SYMBOLS, MAX_BUY_DOLLARS, DAILY_BUY_CAP } from "./trade.js";
 import { UNIVERSE } from "./insights.js";
-import { unpack } from "./signals.js";
+import { unpack, callBrokerTool } from "./signals.js";
 import { liveEquityQuote } from "./live-scenarios.js";
 
 const SYMBOLS = new Set([...UNIVERSE, ...RANDOM_BUY_SYMBOLS]);
@@ -219,7 +219,7 @@ function boundedAutomaticCall(callTool) {
   return async (name, args) => {
     let timer;
     try {
-      return await Promise.race([callTool(name, args),
+      return await Promise.race([callBrokerTool(name, () => callTool(name, args)),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Automatic ${name} request timed out.`)), 30000); })]);
     } finally { clearTimeout(timer); }
   };
