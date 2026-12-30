@@ -447,6 +447,16 @@
     .layout-insert-after { box-shadow: 0 4px 0 #8edbcf; }
     .layout-dragging { opacity: .45; }
     .app-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tab-select-wrap { display: none; align-items: center; gap: .5rem; }
+    .tab-select-label { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: #8fa3bb; }
+    #page-select { min-height: 44px; padding: .4rem .6rem; border-radius: 10px; background: #192437; color: #e7eef7; border: 1px solid #344057; font: inherit; }
+    @media (max-width: 699px) {
+      .app-tabs { display: none; }
+      .tab-select-wrap { display: flex; width: 100%; }
+      #page-select { flex: 1; }
+      .topbar { flex-direction: column; align-items: stretch; }
+      .refresh-toolbar { padding: .5rem .75rem 0; }
+    }
     .refresh-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding: .75rem 1rem 0; }
     .refresh-toolbar .layout-controls { display: flex; width: auto; flex-basis: auto; align-items: center; }
     .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: .75rem 1rem; }
@@ -501,12 +511,23 @@
   <div class="refresh-toolbar">
   <nav class="app-tabs" role="tablist" aria-label="Orbit pages">
     <button id="home-tab" role="tab" aria-selected="true" aria-controls="home-page" type="button">Home</button>
-    <button id="paper-tab" role="tab" aria-selected="false" aria-controls="paper-page" type="button" disabled>Paper Trading</button>
-    <button id="sales-tab" role="tab" aria-selected="false" aria-controls="sales-page" type="button" disabled>Sales Journal</button>
-    <button id="live-scenarios-tab" role="tab" aria-selected="false" aria-controls="live-scenarios-page" type="button" disabled>Real-money presets</button>
-    <button id="ai-settings-tab" role="tab" aria-selected="false" aria-controls="ai-settings-page" type="button" disabled>AI Settings</button>
+    <button id="paper-tab" role="tab" aria-selected="false" aria-controls="paper-page" type="button" disabled>Paper</button>
     <button id="autobot-tab" role="tab" aria-selected="false" aria-controls="autobot-page" type="button" disabled>Auto Bot</button>
+    <button id="sales-tab" role="tab" aria-selected="false" aria-controls="sales-page" type="button" disabled>Sales</button>
+    <button id="ai-settings-tab" role="tab" aria-selected="false" aria-controls="ai-settings-page" type="button" disabled>AI Settings</button>
+    <button id="live-scenarios-tab" role="tab" aria-selected="false" aria-controls="live-scenarios-page" type="button" disabled hidden>Presets</button>
   </nav>
+  <label class="tab-select-wrap">
+    <span class="tab-select-label">Page</span>
+    <select id="page-select" aria-label="Choose page">
+      <option value="home">Home</option>
+      <option value="paper">Paper</option>
+      <option value="autobot">Auto Bot</option>
+      <option value="sales">Sales</option>
+      <option value="ai-settings">AI Settings</option>
+      <option value="live-scenarios">Presets</option>
+    </select>
+  </label>
     <button id="refresh-all" class="secondary" type="button" disabled>Refresh all data</button>
     <span id="refresh-all-status" class="small" role="status" aria-live="polite"></span>
     <div class="layout-controls">
@@ -2180,6 +2201,8 @@
       if (page === "live-scenarios") loadLiveScenarios();
       if (page === "ai-settings") loadAIProvider();
       if (page === "autobot") loadAutoBot();
+      const pageSelect = $("page-select");
+      if (pageSelect) pageSelect.value = page;
     }
     $("home-tab").addEventListener("click", () => showPage("home"));
     $("paper-tab").addEventListener("click", () => showPage("paper"));
@@ -2187,6 +2210,15 @@
     $("live-scenarios-tab").addEventListener("click", () => showPage("live-scenarios"));
     $("ai-settings-tab").addEventListener("click", () => showPage("ai-settings"));
     $("autobot-tab").addEventListener("click", () => showPage("autobot"));
+    $("page-select").addEventListener("change", event => {
+      const target = event.target.value;
+      const button = $(`${target}-tab`);
+      if (!button || button.disabled) {
+        event.target.value = document.querySelector('[role="tab"][aria-selected="true"]').id.replace(/-tab$/, "");
+        return;
+      }
+      showPage(target);
+    });
     let paperEnabled = false;
     let paperScenario = null;
     let paperFullFunds = false;
