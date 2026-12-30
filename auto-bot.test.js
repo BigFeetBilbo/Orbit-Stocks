@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateCaps, openAutoBotState, runAutoBotCycle, allocateBudget } from "./auto-bot.js";
+import { validateCaps, openAutoBotState, runAutoBotCycle, allocateBudget, dipFromHistory } from "./auto-bot.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,4 +93,37 @@ test("allocation never returns a sub-dollar slice", () => {
   const plan = allocateBudget(["A", "B", "C", "D"], 500, 500);
   assert.ok(plan.every(item => item.cents >= 100));
   assert.ok(plan.reduce((sum, item) => sum + item.cents, 0) <= 500);
+});
+
+test("dipFromHistory measures the close-to-close change over the window", () => {
+  const bars = [
+    { begins_at: "2026-12-20", close_price: "100.0000", interpolated: false },
+    { begins_at: "2026-12-24", close_price: "90.0000", interpolated: false },
+    { begins_at: "2026-12-29", close_price: "88.0000", interpolated: false },
+  ];
+  const change = dipFromHistory(bars, 10, new Date("2026-12-30T15:00:00Z"));
+  assert.ok(change !== null);
+  assert.ok(Math.abs(change - -0.12) < 0.001, `expected about -12%, got ${change}`);
+});
+
+test("the dip filter blocks candidates that are not down enough", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "autobot-"));
+  const state = openAutoBotState(join(dir, "auto-bot.sqlite"));
+  state.save({ ...base, dryRun: false, dipPct: 5, dipLookbackDays: 5 });
+  const bought = [];
+  const result = await runAutoBotCycle({
+    state,
+    research: async () => [{ symbol: "AAPL" }, { symbol: "MSFT" }],
+    history: async symbol => symbol === "AAPL"
+      ? [{ begins_at: "2026-12-20", close_price: "100", interpolated: false },
+         { begins_at: "2026-12-29", close_price: "92", interpolated: false }]
+      : [{ begins_at: "2026-12-20", close_price: "100", interpolated: false },
+         { begins_at: "2026-12-29", close_price: "104", interpolated: false }],
+    buy: async (symbol) => bought.push(symbol),
+    isLocked: () => false,
+    clock: () => new Date("2026-12-30T15:00:00Z"),
+  });
+  assert.deepEqual(bought, ["AAPL"]);
+  assert.equal(result.results.length, 1);
+  state.close();
 });

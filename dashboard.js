@@ -309,6 +309,16 @@ async function runAutoBot() {
       return out?.research?.picks ?? [];
     },
     buy: (symbol, dollars) => submitDashboardBuy(symbol, dollars, null, undefined, undefined),
+    history: async symbol => {
+      if (!client) throw new Error("Connect Robinhood first.");
+      const lookback = Math.max(30, autoBotState.read().dipLookbackDays + 10);
+      const data = unpack(await client.callTool({
+        name: "get_equity_historicals",
+        arguments: { symbols: [symbol], interval: "day", bounds: "regular",
+          start_time: new Date(Date.now() - lookback * 86400000).toISOString() },
+      }));
+      return data?.results?.find(row => row.symbol === symbol)?.bars ?? [];
+    },
     isLocked: () => paperState.read().scenarioLocked,
     log: message => console.log(message),
   });

@@ -989,6 +989,8 @@
         <label>Horizon<select id="autobot-horizon"><option value="short">Short term</option><option value="long">Long term</option></select></label>
         <label>Risk<select id="autobot-risk"><option value="high">Higher risk</option><option value="low">Lower risk</option></select></label>
         <label>Universe<input id="autobot-universe" type="text" placeholder="ANY or AAPL,MSFT,NVDA" value="ANY"></label>
+        <label>Buy only when down (%)<input id="autobot-dip" type="number" min="0" max="50" step="0.5" value="0"></label>
+        <label>Lookback (days)<input id="autobot-dip-days" type="number" min="1" max="200" step="1" value="5"></label>
         <label class="checkline"><input id="autobot-dry" type="checkbox" checked> Dry run (no orders)</label>
         <label class="checkline"><input id="autobot-enabled" type="checkbox"> Bot ON</label>
         <div class="toolbar"><button id="autobot-save" class="secondary" type="submit">Save caps</button>
@@ -2132,6 +2134,8 @@
         $("autobot-horizon").value = caps.horizon;
         $("autobot-risk").value = caps.risk;
         $("autobot-universe").value = caps.universe;
+        $("autobot-dip").value = caps.dipPct ?? 0;
+        $("autobot-dip-days").value = caps.dipLookbackDays ?? 5;
         $("autobot-dry").checked = caps.dryRun;
         $("autobot-enabled").checked = caps.enabled;
         $("autobot-message").textContent = caps.message || "";
@@ -2159,6 +2163,8 @@
         horizon: $("autobot-horizon").value,
         risk: $("autobot-risk").value,
         universe: $("autobot-universe").value.trim() || "ANY",
+        dipPct: Number($("autobot-dip").value || 0),
+        dipLookbackDays: Number($("autobot-dip-days").value || 5),
       };
     }
 

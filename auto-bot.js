@@ -17,6 +17,8 @@ export const DEFAULT_AUTO_BOT = Object.freeze({
   horizon: "short",
   risk: "high",
   universe: "ANY",
+  dipPct: 0,
+  dipLookbackDays: 5,
 });
 
 const MAX_DAILY_CENTS = 100000;   // $1,000/day, same ceiling as the app's ledger
@@ -45,6 +47,10 @@ export function validateCaps(input) {
   if (!["short", "long"].includes(input.horizon)) throw new Error("Horizon must be short or long.");
   if (!["low", "high"].includes(input.risk)) throw new Error("Risk must be low or high.");
   if (typeof input.dryRun !== "boolean" || typeof input.enabled !== "boolean") throw new Error("Enable and dry-run must be true or false.");
+  const dipPct = Number(input.dipPct ?? 0);
+  if (!Number.isFinite(dipPct) || dipPct < 0 || dipPct > 50) throw new Error("Dip threshold must be 0 to 50 percent (0 turns dip filtering off).");
+  const dipLookbackDays = Number(input.dipLookbackDays ?? 5);
+  if (!Number.isInteger(dipLookbackDays) || dipLookbackDays < 1 || dipLookbackDays > 200) throw new Error("Dip lookback must be 1 to 200 days.");
   const universe = input.universe === "ANY" ? "ANY" : String(input.universe || "").toUpperCase();
   if (universe !== "ANY" && !/^[A-Z.,]{1,400}$/.test(universe)) throw new Error("Universe must be ANY or a comma-separated list of tickers.");
   return {
@@ -57,6 +63,8 @@ export function validateCaps(input) {
     horizon: input.horizon,
     risk: input.risk,
     universe,
+    dipPct,
+    dipLookbackDays,
   };
 }
 
@@ -74,6 +82,8 @@ export function openAutoBotState(path) {
       horizon TEXT NOT NULL DEFAULT 'short',
       risk TEXT NOT NULL DEFAULT 'high',
       universe TEXT NOT NULL DEFAULT 'ANY',
+      dip_pct REAL NOT NULL DEFAULT 0,
+      dip_lookback INTEGER NOT NULL DEFAULT 5,
       revision INTEGER NOT NULL DEFAULT 0,
       message TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT ''
@@ -103,6 +113,8 @@ export function openAutoBotState(path) {
         horizon: r.horizon,
         risk: r.risk,
         universe: r.universe,
+        dipPct: r.dip_pct,
+        dipLookbackDays: r.dip_lookback,
         revision: r.revision,
         message: r.message,
         updatedAt: r.updated_at,
@@ -111,9 +123,9 @@ export function openAutoBotState(path) {
     save(caps) {
       const v = validateCaps(caps);
       db.prepare(`UPDATE auto_bot SET enabled=?, dry_run=?, daily_cents=?, per_trade_cents=?, max_trades=?,
-          interval_minutes=?, horizon=?, risk=?, universe=?, revision=revision+1, updated_at=? WHERE id=1`)
+          interval_minutes=?, horizon=?, risk=?, universe=?, dip_pct=?, dip_lookback=?, revision=revision+1, updated_at=? WHERE id=1`)
         .run(v.enabled ? 1 : 0, v.dryRun ? 1 : 0, v.dailyCents, v.perTradeCents, v.maxTradesPerDay,
-          v.intervalMinutes, v.horizon, v.risk, v.universe, new Date().toISOString());
+          v.intervalMinutes, v.horizon, v.risk, v.universe, v.dipPct, v.dipLookbackDays, new Date().toISOString());
       return this.read();
     },
     message(text) {
@@ -135,6 +147,22 @@ export function openAutoBotState(path) {
   };
 }
 
+
+
+// Percentage change of the closing price over the lookback window, ignoring
+// interpolated bars (they are not real trades).
+export function dipFromHistory(bars, lookbackDays, now = new Date()) {
+  if (!Array.isArray(bars) || !bars.length) return null;
+  const cutoff = new Date(now.getTime() - lookbackDays * 86400000).toISOString().slice(0, 10);
+  const usable = bars
+    .filter(bar => !bar.interpolated && Number(bar.close_price) > 0 && typeof bar.begins_at === "string")
+    .sort((a, b) => Date.parse(a.begins_at) - Date.parse(b.begins_at));
+  const older = usable.filter(bar => bar.begins_at.slice(0, 10) <= cutoff);
+  const latest = usable[usable.length - 1];
+  const base = older.length ? older[older.length - 1] : usable[0];
+  if (!latest || !base || latest === base) return null;
+  return Number(latest.close_price) / Number(base.close_price) - 1;
+}
 
 // Ranked allocation: the model's first pick gets the largest share. Amounts are
 // uneven (e.g. $67 / $32) but never exceed the per-trade cap or the daily budget.
@@ -167,7 +195,7 @@ export function allocateBudget(symbols, budgetCents, perTradeCents) {
 }
 
 // One cycle: ask the model for candidates, then buy within the caps.
-export async function runAutoBotCycle({ state, research, buy, isLocked, clock = () => new Date(), log = () => {} }) {
+export async function runAutoBotCycle({ state, research, buy, isLocked, history = null, clock = () => new Date(), log = () => {} }) {
   const caps = state.read();
   if (!caps.enabled) return { skipped: "off" };
   if (isLocked()) { state.message("ON, paused by the kill switch. No orders."); return { skipped: "locked" }; }
@@ -192,9 +220,25 @@ export async function runAutoBotCycle({ state, research, buy, isLocked, clock = 
   const symbols = (Array.isArray(picks) ? picks : []).map(p => (typeof p === "string" ? p : p?.symbol)).filter(Boolean);
   if (!symbols.length) { state.log("skip", "Research returned no candidates.", { now }); state.message("No candidates this cycle."); return { skipped: "empty" }; }
 
+  let candidates = symbols;
+  if (caps.dipPct > 0 && typeof history === "function") {
+    const wanted = [];
+    for (const symbol of candidates) {
+      try {
+        const change = dipFromHistory(await history(symbol), caps.dipLookbackDays, now);
+        if (change !== null && change <= -(caps.dipPct / 100)) wanted.push(symbol);
+        else state.log("skip", `${symbol} is not down ${caps.dipPct}% over ${caps.dipLookbackDays} days (${change === null ? "no history" : (change * 100).toFixed(2) + "%"}).`, { symbol, now });
+      } catch (error) {
+        state.log("skip", `${symbol} history failed: ${error.message}`, { symbol, now });
+      }
+    }
+    candidates = wanted;
+    if (!candidates.length) { state.message("No candidate is below the dip threshold this cycle."); return { skipped: "dip" }; }
+  }
+
   const results = [];
   let budget = remaining;
-  const plan = allocateBudget(symbols, remaining, caps.perTradeCents).slice(0, count);
+  const plan = allocateBudget(candidates, remaining, caps.perTradeCents).slice(0, count);
   for (const { symbol, cents: dollarsCents } of plan) {
     if (budget < 1) break;
     if (caps.dryRun) {
