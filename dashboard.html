@@ -512,9 +512,8 @@
   <nav class="app-tabs" role="tablist" aria-label="Orbit pages">
     <button id="home-tab" role="tab" aria-selected="true" aria-controls="home-page" type="button">Home</button>
     <button id="paper-tab" role="tab" aria-selected="false" aria-controls="paper-page" type="button" disabled>Paper</button>
-    <button id="autobot-tab" role="tab" aria-selected="false" aria-controls="autobot-page" type="button" disabled>Auto Bot</button>
+    <button id="autobot-tab" role="tab" aria-selected="false" aria-controls="autobot-page" type="button" disabled>Stonky</button>
     <button id="sales-tab" role="tab" aria-selected="false" aria-controls="sales-page" type="button" disabled>Sales</button>
-    <button id="ai-settings-tab" role="tab" aria-selected="false" aria-controls="ai-settings-page" type="button" disabled>AI Settings</button>
     <button id="live-scenarios-tab" role="tab" aria-selected="false" aria-controls="live-scenarios-page" type="button" disabled hidden>Presets</button>
   </nav>
   <label class="tab-select-wrap">
@@ -522,9 +521,8 @@
     <select id="page-select" aria-label="Choose page">
       <option value="home">Home</option>
       <option value="paper">Paper</option>
-      <option value="autobot">Auto Bot</option>
+      <option value="autobot">Stonky</option>
       <option value="sales">Sales</option>
-      <option value="ai-settings">AI Settings</option>
       <option value="live-scenarios">Presets</option>
     </select>
   </label>
@@ -980,8 +978,8 @@
   <main id="live-scenarios-page" class="shell" role="tabpanel" aria-labelledby="live-scenarios-tab" hidden></main>
   <main id="autobot-page" class="shell" role="tabpanel" aria-labelledby="autobot-tab" hidden>
     <section class="card" aria-labelledby="autobot-title">
-      <div class="card-head"><div><h1 id="autobot-title">Auto Bot</h1>
-        <p class="sub">A separate bot with its own caps. It chooses what to buy from AI research; these limits decide how much it can ever touch. Caps are enforced in code and cannot be raised by the model.</p></div></div>
+      <div class="card-head"><div><h1 id="autobot-title">Stonky</h1>
+        <p class="sub">Your autonomous bot, with its own caps. It chooses what to buy from AI research; these limits decide how much it can ever touch. Caps are enforced in code and cannot be raised by the model.</p></div></div>
       <div class="warning"><strong>Real money.</strong> Dry run is ON by default and places no orders. Nothing trades until you turn Dry run off AND switch the bot on.</div>
       <form id="autobot-form" class="grid">
         <label>Daily budget ($)<input id="autobot-daily" type="number" min="0.01" step="0.01" required></label>
@@ -999,9 +997,8 @@
       <p id="autobot-message" class="small" role="status" aria-live="polite"></p>
       <p id="autobot-usage" class="small"></p>
       <pre id="autobot-log" class="small" style="max-height:18rem;overflow:auto;white-space:pre-wrap"></pre>
-    </section>
-  </main>
-  <main id="ai-settings-page" class="shell" role="tabpanel" aria-labelledby="ai-settings-tab" hidden>
+      <details class="card" style="margin-top:1rem">
+        <summary><strong>AI provider &amp; model</strong> — the key and model Stonky thinks with</summary>
     <section class="card" aria-labelledby="ai-settings-title">
       <div class="card-head"><div><h1 id="ai-settings-title">AI Settings</h1><p class="sub">Configure OpenAI for researched buying. Questions, discovery and fictional paper AI can use either provider.</p></div></div>
       <div class="warning"><strong>Revoke the API key shared in chat and use a newly generated key.</strong> Turn researched buying and paper trading OFF before saving. This does not enable any bot or place orders. OpenAI API billing is separate from a ChatGPT subscription.</div>
@@ -1019,6 +1016,9 @@
       <details><summary>Access Orbit from another device or run it elsewhere</summary>
         <p>For a phone or another computer, use a private HTTPS tunnel with identity/MFA protection and Orbit's own strong sign-in password. Keep the host PC, Orbit and tunnel running. Never expose the dashboard port directly or share the private local link.</p>
         <p>To run while this computer is OFF, move the executable to a separate always-on Windows computer or secured Windows server, authorize Robinhood there, and re-enter the AI key in this tab. Windows-encrypted keys do not transfer between machines/users. Close the original Orbit before connecting the new one; locks and daily trading budgets are local and cannot coordinate two hosts. The browser alone cannot run the bot.</p>
+      </details>
+    </section>
+
       </details>
     </section>
   </main>
@@ -2192,15 +2192,14 @@
     });
 
     function showPage(page) {
-      for (const id of ["home", "paper", "sales", "live-scenarios", "ai-settings", "autobot"]) {
+      for (const id of ["home", "paper", "sales", "live-scenarios", "autobot"]) {
         $(`${id}-page`).hidden = id !== page;
         $(`${id}-tab`).setAttribute("aria-selected", String(id === page));
       }
       if (page === "paper") { loadScenarios(); loadPaper(); }
       if (page === "sales") loadSalesJournal();
       if (page === "live-scenarios") loadLiveScenarios();
-      if (page === "ai-settings") loadAIProvider();
-      if (page === "autobot") loadAutoBot();
+      if (page === "autobot") { loadAutoBot(); loadAIProvider(); }
       const pageSelect = $("page-select");
       if (pageSelect) pageSelect.value = page;
     }
@@ -2208,7 +2207,6 @@
     $("paper-tab").addEventListener("click", () => showPage("paper"));
     $("sales-tab").addEventListener("click", () => showPage("sales"));
     $("live-scenarios-tab").addEventListener("click", () => showPage("live-scenarios"));
-    $("ai-settings-tab").addEventListener("click", () => showPage("ai-settings"));
     $("autobot-tab").addEventListener("click", () => showPage("autobot"));
     $("page-select").addEventListener("change", event => {
       const target = event.target.value;
@@ -4274,7 +4272,6 @@
       $("paper-tab").disabled = false;
       $("sales-tab").disabled = false;
       $("live-scenarios-tab").disabled = false;
-      $("ai-settings-tab").disabled = false;
       $("autobot-tab").disabled = false;
       $("ai-settings-save").disabled = false;
       $("scenario-cancel-equity").disabled = false;
