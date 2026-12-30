@@ -28,6 +28,7 @@ import { cancelOpenEquityOrders } from "./cancel-equity.js";
 import { openAutomaticTrading, createAutomaticRunner, withAutomationLock, createLocalAutomationQueue, automaticOrderPlan, AutomationBusyError, refreshAutomaticStatus } from "./automatic-trading.js";
 import { openProfitJournal, syncProfitJournal } from "./profit-journal.js";
 import { openResearchedBuy, createResearchRefresh, createResearchedBuyRunner, researchProviderId } from "./researched-buy.js";
+import { openAutoBotState, runAutoBotCycle } from "./auto-bot.js";
 import { aiProviderInfo, saveAISettings } from "./ai-provider.js";
 import { researchLockStatus, quarantineResearchLock } from "./research-lock-recovery.js";
 import { createAISellRunner } from "./ai-sell.js";
@@ -133,6 +134,7 @@ const paperState = openPaperState(join(process.env.LOCALAPPDATA || homedir(), "p
 const liveScenarios = openLiveScenarios(join(process.env.LOCALAPPDATA || homedir(), "position-monitor", "live-scenarios.sqlite"),
   { isLocked: () => paperState.read().scenarioLocked, killRevision: () => paperState.read().killRevision });
 const buyLedgerPath = join(process.env.LOCALAPPDATA || homedir(), "position-monitor", "dashboard-buys.json");
+const autoBotState = openAutoBotState(join(process.env.LOCALAPPDATA || homedir(), "position-monitor", "auto-bot.sqlite"));
 const automaticState = openAutomaticTrading(join(process.env.LOCALAPPDATA || homedir(), "position-monitor", "automatic-trading.sqlite"));
 if (automaticState.read().harvestEnabled) automaticState.update({ kind: "harvest", enabled: false }, undefined, false);
 const researchedBuyState = openResearchedBuy(join(process.env.LOCALAPPDATA || homedir(), "position-monitor", "researched-buy.sqlite"));
@@ -297,6 +299,26 @@ const runAutomatic = createAutomaticRunner({
   },
 });
 setInterval(() => { runAutomatic().catch(error => console.error(`Automatic scheduler failed: ${error.message}`)); }, 60000);
+let autoBotLastRun = 0;
+async function runAutoBot() {
+  autoBotLastRun = Date.now();
+  return runAutoBotCycle({
+    state: autoBotState,
+    research: async ({ count, horizon, risk }) => {
+      const out = await researchStocks({ count, horizon, risk }, { provider: researchProviderId() });
+      return out?.research?.picks ?? [];
+    },
+    buy: (symbol, dollars) => submitDashboardBuy(symbol, dollars, null, undefined, undefined),
+    isLocked: () => paperState.read().scenarioLocked,
+    log: message => console.log(message),
+  });
+}
+setInterval(() => {
+  const caps = autoBotState.read();
+  if (!caps.enabled || !client) return;
+  if (Date.now() - autoBotLastRun < caps.intervalMinutes * 60000) return;
+  runAutoBot().catch(error => console.error(`Auto bot cycle failed: ${error.message}`));
+}, 60_000);
 setInterval(() => { if (client) refreshProfitJournal().catch(error => console.error(`Profitable sales refresh failed: ${error.message}`)); }, 15 * 60000);
 
 const marketScanner = createMarketScanner({ callTool: (name, args) => client.callTool({ name, arguments: args }) });
@@ -669,6 +691,32 @@ server = createServer(async (request, response) => {
       } catch (error) {
         return json(response, 409, { error: error instanceof SyntaxError ? "Invalid recovery request." : error.message });
       } finally { researchRecoveryBusy = false; }
+    }
+    if (url.pathname === "/api/auto-bot" && request.method === "GET") {
+      const today = autoBotState.spentToday(new Date());
+      return json(response, 200, {
+        caps: autoBotState.read(), spentCents: today.spentCents, trades: today.trades,
+        log: autoBotState.recent(30), connected: Boolean(client), locked: paperState.read().scenarioLocked,
+        marketOpen: regularHoursOpen(new Date()),
+      });
+    }
+    if (url.pathname === "/api/auto-bot" && request.method === "POST") {
+      const input = await body(request);
+      try {
+        autoBotState.save(input?.caps ?? {});
+        autoBotState.message("Caps saved. No orders placed.");
+        return json(response, 200, { caps: autoBotState.read() });
+      } catch (error) {
+        return json(response, 400, { error: error.message });
+      }
+    }
+    if (url.pathname === "/api/auto-bot/run" && request.method === "POST") {
+      try {
+        const result = await runAutoBot();
+        return json(response, 200, { result, caps: autoBotState.read(), log: autoBotState.recent(10) });
+      } catch (error) {
+        return json(response, 400, { error: error.message });
+      }
     }
     if (url.pathname === "/api/researched-buy" && request.method === "GET") {
       const { account, ...state } = researchedBuyState.read();

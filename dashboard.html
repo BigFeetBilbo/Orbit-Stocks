@@ -505,6 +505,7 @@
     <button id="sales-tab" role="tab" aria-selected="false" aria-controls="sales-page" type="button" disabled>Sales Journal</button>
     <button id="live-scenarios-tab" role="tab" aria-selected="false" aria-controls="live-scenarios-page" type="button" disabled>Real-money presets</button>
     <button id="ai-settings-tab" role="tab" aria-selected="false" aria-controls="ai-settings-page" type="button" disabled>AI Settings</button>
+    <button id="autobot-tab" role="tab" aria-selected="false" aria-controls="autobot-page" type="button" disabled>Auto Bot</button>
   </nav>
     <button id="refresh-all" class="secondary" type="button" disabled>Refresh all data</button>
     <span id="refresh-all-status" class="small" role="status" aria-live="polite"></span>
@@ -956,6 +957,29 @@
     <p class="foot">For information, not a guarantee of returns. Prices are estimates and may be delayed. The app only works while its terminal stays open.</p>
   </main>
   <main id="live-scenarios-page" class="shell" role="tabpanel" aria-labelledby="live-scenarios-tab" hidden></main>
+  <main id="autobot-page" class="shell" role="tabpanel" aria-labelledby="autobot-tab" hidden>
+    <section class="card" aria-labelledby="autobot-title">
+      <div class="card-head"><div><h1 id="autobot-title">Auto Bot</h1>
+        <p class="sub">A separate bot with its own caps. It chooses what to buy from AI research; these limits decide how much it can ever touch. Caps are enforced in code and cannot be raised by the model.</p></div></div>
+      <div class="warning"><strong>Real money.</strong> Dry run is ON by default and places no orders. Nothing trades until you turn Dry run off AND switch the bot on.</div>
+      <form id="autobot-form" class="grid">
+        <label>Daily budget ($)<input id="autobot-daily" type="number" min="0.01" step="0.01" required></label>
+        <label>Per-trade cap ($)<input id="autobot-pertrade" type="number" min="0.01" step="0.01" required></label>
+        <label>Max trades per day<input id="autobot-max-trades" type="number" min="1" max="20" step="1" required></label>
+        <label>Check interval (minutes)<input id="autobot-interval" type="number" min="1" max="1440" step="1" required></label>
+        <label>Horizon<select id="autobot-horizon"><option value="short">Short term</option><option value="long">Long term</option></select></label>
+        <label>Risk<select id="autobot-risk"><option value="high">Higher risk</option><option value="low">Lower risk</option></select></label>
+        <label>Universe<input id="autobot-universe" type="text" placeholder="ANY or AAPL,MSFT,NVDA" value="ANY"></label>
+        <label class="checkline"><input id="autobot-dry" type="checkbox" checked> Dry run (no orders)</label>
+        <label class="checkline"><input id="autobot-enabled" type="checkbox"> Bot ON</label>
+        <div class="toolbar"><button id="autobot-save" class="secondary" type="submit">Save caps</button>
+          <button id="autobot-run" class="secondary" type="button">Run one cycle now</button></div>
+      </form>
+      <p id="autobot-message" class="small" role="status" aria-live="polite"></p>
+      <p id="autobot-usage" class="small"></p>
+      <pre id="autobot-log" class="small" style="max-height:18rem;overflow:auto;white-space:pre-wrap"></pre>
+    </section>
+  </main>
   <main id="ai-settings-page" class="shell" role="tabpanel" aria-labelledby="ai-settings-tab" hidden>
     <section class="card" aria-labelledby="ai-settings-title">
       <div class="card-head"><div><h1 id="ai-settings-title">AI Settings</h1><p class="sub">Configure OpenAI for researched buying. Questions, discovery and fictional paper AI can use either provider.</p></div></div>
@@ -2074,8 +2098,80 @@
       }
     });
 
+    const autoBotMoney = cents => (Number(cents || 0) / 100).toFixed(2);
+
+    async function loadAutoBot() {
+      try {
+        const data = await api("/api/auto-bot");
+        const caps = data.caps;
+        $("autobot-daily").value = autoBotMoney(caps.dailyCents);
+        $("autobot-pertrade").value = autoBotMoney(caps.perTradeCents);
+        $("autobot-max-trades").value = caps.maxTradesPerDay;
+        $("autobot-interval").value = caps.intervalMinutes;
+        $("autobot-horizon").value = caps.horizon;
+        $("autobot-risk").value = caps.risk;
+        $("autobot-universe").value = caps.universe;
+        $("autobot-dry").checked = caps.dryRun;
+        $("autobot-enabled").checked = caps.enabled;
+        $("autobot-message").textContent = caps.message || "";
+        $("autobot-usage").textContent =
+          `Today $${autoBotMoney(data.spentCents)} of $${autoBotMoney(caps.dailyCents)} · ` +
+          `${data.trades}/${caps.maxTradesPerDay} trades · ${data.marketOpen ? "market open" : "market closed"}` +
+          `${data.locked ? " · kill switch on" : ""}${data.connected ? "" : " · not connected"}`;
+        $("autobot-log").textContent = (data.log || [])
+          .map(entry => `${entry.at}  ${entry.kind.padEnd(5)} ${(entry.symbol || "").padEnd(6)} ${entry.detail}`)
+          .join("\n");
+      } catch (error) {
+        $("autobot-message").textContent = error.message;
+      }
+    }
+
+    function readAutoBotCaps() {
+      const dollars = value => Math.round(Number(value) * 100);
+      return {
+        enabled: $("autobot-enabled").checked,
+        dryRun: $("autobot-dry").checked,
+        dailyCents: dollars($("autobot-daily").value),
+        perTradeCents: dollars($("autobot-pertrade").value),
+        maxTradesPerDay: Number($("autobot-max-trades").value),
+        intervalMinutes: Number($("autobot-interval").value),
+        horizon: $("autobot-horizon").value,
+        risk: $("autobot-risk").value,
+        universe: $("autobot-universe").value.trim() || "ANY",
+      };
+    }
+
+    $("autobot-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      $("autobot-save").disabled = true;
+      try {
+        await api("/api/auto-bot", { method: "POST", body: JSON.stringify({ caps: readAutoBotCaps() }) });
+      } catch (error) {
+        $("autobot-message").textContent = error.message;
+      } finally {
+        $("autobot-save").disabled = false;
+        loadAutoBot();
+      }
+    });
+
+    $("autobot-run").addEventListener("click", async () => {
+      $("autobot-run").disabled = true;
+      $("autobot-message").textContent = "Running one cycle…";
+      try {
+        const data = await api("/api/auto-bot/run", { method: "POST", body: "{}" });
+        const result = data.result || {};
+        $("autobot-message").textContent = result.skipped ? `Skipped: ${result.skipped}` :
+          `${(result.results || []).length} decision(s).`;
+      } catch (error) {
+        $("autobot-message").textContent = error.message;
+      } finally {
+        $("autobot-run").disabled = false;
+        loadAutoBot();
+      }
+    });
+
     function showPage(page) {
-      for (const id of ["home", "paper", "sales", "live-scenarios", "ai-settings"]) {
+      for (const id of ["home", "paper", "sales", "live-scenarios", "ai-settings", "autobot"]) {
         $(`${id}-page`).hidden = id !== page;
         $(`${id}-tab`).setAttribute("aria-selected", String(id === page));
       }
@@ -2083,12 +2179,14 @@
       if (page === "sales") loadSalesJournal();
       if (page === "live-scenarios") loadLiveScenarios();
       if (page === "ai-settings") loadAIProvider();
+      if (page === "autobot") loadAutoBot();
     }
     $("home-tab").addEventListener("click", () => showPage("home"));
     $("paper-tab").addEventListener("click", () => showPage("paper"));
     $("sales-tab").addEventListener("click", () => showPage("sales"));
     $("live-scenarios-tab").addEventListener("click", () => showPage("live-scenarios"));
     $("ai-settings-tab").addEventListener("click", () => showPage("ai-settings"));
+    $("autobot-tab").addEventListener("click", () => showPage("autobot"));
     let paperEnabled = false;
     let paperScenario = null;
     let paperFullFunds = false;
@@ -4145,6 +4243,7 @@
       $("sales-tab").disabled = false;
       $("live-scenarios-tab").disabled = false;
       $("ai-settings-tab").disabled = false;
+      $("autobot-tab").disabled = false;
       $("ai-settings-save").disabled = false;
       $("scenario-cancel-equity").disabled = false;
       loadScenarios();
