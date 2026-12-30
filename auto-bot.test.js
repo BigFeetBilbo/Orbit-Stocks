@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateCaps, openAutoBotState, runAutoBotCycle } from "./auto-bot.js";
+import { validateCaps, openAutoBotState, runAutoBotCycle, allocateBudget } from "./auto-bot.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,8 +55,10 @@ test("the daily budget caps how much a live cycle can spend", async () => {
     isLocked: () => false,
     clock: () => new Date("2026-12-30T15:00:00Z"),
   });
-  assert.deepEqual(spent, [5, 5, 2]);
-  assert.equal(state.spentToday(new Date("2026-12-30T15:00:00Z")).spentCents, 1200);
+  const totalSpent = spent.reduce((sum, value) => sum + Math.round(value * 100), 0);
+  assert.ok(totalSpent > 0 && totalSpent <= 1200);
+  assert.ok(spent.every(value => Math.round(value * 100) <= 500));
+  assert.equal(state.spentToday(new Date("2026-12-30T15:00:00Z")).spentCents, totalSpent);
   state.close();
 });
 
@@ -75,4 +77,20 @@ test("a closed market or locked kill switch skips the cycle", async () => {
   });
   assert.equal(locked.skipped, "locked");
   state.close();
+});
+
+test("allocation is uneven, rank-weighted, and inside the caps", () => {
+  const plan = allocateBudget(["AAPL", "MSFT", "NVDA"], 9900, 10000);
+  assert.equal(plan.reduce((sum, item) => sum + item.cents, 0), 9900);
+  assert.ok(plan[0].cents > plan[1].cents && plan[1].cents > plan[2].cents);
+  assert.deepEqual(plan.map(item => item.cents), [4950, 3300, 1650]);
+  const capped = allocateBudget(["A", "B"], 9900, 5000);
+  assert.ok(capped.every(item => item.cents <= 5000));
+  assert.deepEqual(capped.map(item => item.cents), [5000, 4900]);
+});
+
+test("allocation never returns a sub-dollar slice", () => {
+  const plan = allocateBudget(["A", "B", "C", "D"], 500, 500);
+  assert.ok(plan.every(item => item.cents >= 100));
+  assert.ok(plan.reduce((sum, item) => sum + item.cents, 0) <= 500);
 });

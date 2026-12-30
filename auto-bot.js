@@ -135,6 +135,37 @@ export function openAutoBotState(path) {
   };
 }
 
+
+// Ranked allocation: the model's first pick gets the largest share. Amounts are
+// uneven (e.g. $67 / $32) but never exceed the per-trade cap or the daily budget.
+export function allocateBudget(symbols, budgetCents, perTradeCents) {
+  const count = symbols.length;
+  if (!count) return [];
+  const weights = symbols.map((_, index) => count - index);
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const amounts = weights.map(weight => Math.round((budgetCents * weight) / totalWeight));
+  // Enforce the per-trade ceiling and a $1 floor, then re-fit to the budget.
+  const capped = amounts.map(value => Math.min(Math.max(value, 100), perTradeCents));
+  let used = capped.reduce((sum, value) => sum + value, 0);
+  let index = 0;
+  while (used > budgetCents && index < capped.length) {
+    const trimmed = Math.min(capped[index], used - budgetCents);
+    capped[index] -= trimmed;
+    used -= trimmed;
+    index += 1;
+  }
+  // Push leftover budget into slivers that still have room under the ceiling.
+  let leftover = budgetCents - used;
+  for (let i = 0; i < capped.length && leftover > 0; i += 1) {
+    const room = perTradeCents - capped[i];
+    const add = Math.min(room, leftover);
+    if (add > 0) { capped[i] += add; leftover -= add; }
+  }
+  return capped
+    .map((cents, i) => ({ symbol: symbols[i], cents }))
+    .filter(item => item.cents >= 100);
+}
+
 // One cycle: ask the model for candidates, then buy within the caps.
 export async function runAutoBotCycle({ state, research, buy, isLocked, clock = () => new Date(), log = () => {} }) {
   const caps = state.read();
@@ -163,9 +194,9 @@ export async function runAutoBotCycle({ state, research, buy, isLocked, clock = 
 
   const results = [];
   let budget = remaining;
-  for (const symbol of symbols) {
+  const plan = allocateBudget(symbols, remaining, caps.perTradeCents).slice(0, count);
+  for (const { symbol, cents: dollarsCents } of plan) {
     if (budget < 1) break;
-    const dollarsCents = Math.min(caps.perTradeCents, budget);
     if (caps.dryRun) {
       state.log("dry", `Would buy ${symbol} for $${(dollarsCents / 100).toFixed(2)}.`, { symbol, dollarsCents, now });
       budget -= dollarsCents;
