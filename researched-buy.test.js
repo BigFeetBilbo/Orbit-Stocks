@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { openResearchedBuy, historicalPriceReturn, createResearchRefresh, createResearchedBuyRunner } from "./researched-buy.js";
+import { openResearchedBuy, historicalPriceReturn, createResearchRefresh, createResearchedBuyRunner, researchProviderId } from "./researched-buy.js";
 import { newBuyState, dayKey } from "./trade.js";
 import { ResearchCandidateError } from "./assistant.js";
 import { withAutomationLock } from "./automatic-trading.js";
@@ -968,4 +968,17 @@ test("replaced research evidence prevents buying a previously eligible candidate
     assert.equal(buys, 0);
     assert.equal(state.journal().length, 0);
   } finally { state.close(); }
+});
+
+test("research provider defaults to OpenAI and honours ORBIT_RESEARCH_PROVIDER", () => {
+  const prior = process.env.ORBIT_RESEARCH_PROVIDER;
+  try {
+    delete process.env.ORBIT_RESEARCH_PROVIDER;
+    assert.equal(researchProviderId(), "openai");
+    process.env.ORBIT_RESEARCH_PROVIDER = "ollama";
+    assert.equal(researchProviderId(), "ollama");
+  } finally {
+    if (prior === undefined) delete process.env.ORBIT_RESEARCH_PROVIDER;
+    else process.env.ORBIT_RESEARCH_PROVIDER = prior;
+  }
 });

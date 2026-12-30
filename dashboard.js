@@ -27,7 +27,7 @@ import { optionMid } from "./scenario-paper.js";
 import { cancelOpenEquityOrders } from "./cancel-equity.js";
 import { openAutomaticTrading, createAutomaticRunner, withAutomationLock, createLocalAutomationQueue, automaticOrderPlan, AutomationBusyError, refreshAutomaticStatus } from "./automatic-trading.js";
 import { openProfitJournal, syncProfitJournal } from "./profit-journal.js";
-import { openResearchedBuy, createResearchRefresh, createResearchedBuyRunner } from "./researched-buy.js";
+import { openResearchedBuy, createResearchRefresh, createResearchedBuyRunner, researchProviderId } from "./researched-buy.js";
 import { aiProviderInfo, saveAISettings } from "./ai-provider.js";
 import { researchLockStatus, quarantineResearchLock } from "./research-lock-recovery.js";
 import { createAISellRunner } from "./ai-sell.js";
@@ -675,7 +675,7 @@ server = createServer(async (request, response) => {
       return json(response, 200, { ...state, research: researchedBuyState.researchStatus(), sectors: RESEARCH_SECTORS,
         researchRunning: refreshResearchedBuys.isRunning(), researchRun: refreshResearchedBuys.runStatus(),
         buySchedule: researchedBuyState.buySchedule(new Date()),
-        researchProvider: aiProviderInfo("openai"),
+        researchProvider: aiProviderInfo(researchProviderId()),
         buyBudget: researchedBuyState.buyBudget(dayKey(new Date()), account), journal: researchedBuyState.journal(),
         connected: Boolean(client), marketOpen: regularHoursOpen(new Date()), locked: paperState.read().scenarioLocked });
     }
@@ -690,7 +690,8 @@ server = createServer(async (request, response) => {
         let account;
         if (input?.enabled === true) {
           if (input.confirmed !== true) throw new Error("Confirm autonomous real-money researched buys AND paid OpenAI research.");
-          if (!aiProviderInfo("openai").keyConfigured) throw new Error("Save a new OpenAI API key in AI Settings before enabling researched buying.");
+          const researchProvider = aiProviderInfo(researchProviderId());
+          if (!researchProvider.keyConfigured) throw new Error(`Save an ${researchProvider.name} API key in AI Settings before enabling researched buying.`);
           if (!client || paperState.read().scenarioLocked) throw new Error("Connect Robinhood and re-arm the kill switch before enabling researched buys.");
           const currentClient = client, killEpoch = paperState.read().killRevision;
           const data = unpack(await currentClient.callTool({ name: "get_accounts", arguments: {} }));

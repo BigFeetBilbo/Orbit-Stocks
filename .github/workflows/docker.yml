@@ -37,7 +37,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/bigfeetbilbo/orbit-stocks:1.0.4
+            ghcr.io/bigfeetbilbo/orbit-stocks:1.0.5
             ghcr.io/bigfeetbilbo/orbit-stocks:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

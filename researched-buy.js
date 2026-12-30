@@ -36,8 +36,13 @@ export function validateResearchBuyRules(rules) {
   }
 }
 
+export function researchProviderId() {
+  const override = process.env.ORBIT_RESEARCH_PROVIDER?.trim().toLowerCase();
+  return override || "openai";
+}
+
 function profileKey(rules) {
-  const provider = aiProviderInfo("openai");
+  const provider = aiProviderInfo(researchProviderId());
   return JSON.stringify([provider.id, provider.model, rules.years, rules.minimumReturnPct, rules.count, rules.risk, [...rules.sectors].sort()]);
 }
 
@@ -212,7 +217,7 @@ function boundedCall(client, guard, signal) {
 }
 
 export function createResearchRefresh({ state, getClient, withLock,
-  research = (input, options) => researchStocks(input, { ...options, provider: "openai" }), clock = () => new Date(),
+  research = (input, options) => researchStocks(input, { ...options, provider: researchProviderId() }), clock = () => new Date(),
   isLocked = () => false, killRevision = () => 0 }) {
   let active = null;
   const refresh = async (manual = false) => {
